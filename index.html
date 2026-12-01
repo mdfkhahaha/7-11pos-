@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>POS 跨瀏覽器鏡頭掃碼與 QR Code 產生器</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: #f4f6f9;
+      color: #333;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 14px;
+    }
+    .card {
+      background: #fff;
+      padding: 18px;
+      border-radius: 12px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+      margin-bottom: 16px;
+    }
+    h2 {
+      margin-top: 0;
+      font-size: 1.15rem;
+      color: #1a73e8;
+      border-bottom: 2px solid #e8f0fe;
+      padding-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .status-badge {
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-weight: 600;
+      background: #e8f0fe;
+      color: #1a73e8;
+    }
+    .status-badge.error {
+      background: #fce8e6;
+      color: #c5221f;
+    }
+    .status-badge.active {
+      background: #e6f4ea;
+      color: #137333;
+    }
+    .line-warning {
+      display: none;
+      background: #fff3cd;
+      border: 1px solid #ffeeba;
+      color: #856404;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      margin-bottom: 14px;
+      line-height: 1.5;
+    }
+    .line-warning strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 0.95rem;
+    }
+    .form-group {
+      margin-bottom: 14px;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+      font-size: 0.95rem;
+    }
+    input[type="text"], input[type="number"] {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      font-size: 16px; /* 防止 iOS Safari 點擊輸入框時自動放大畫面 */
+    }
+    input:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+    input[readonly] {
+      background-color: #e9ecef;
+      color: #495057;
+      cursor: not-allowed;
+      font-weight: bold;
+    }
+    /* 相機掃描區塊 (針對 iOS Safari 與 LINE 內建瀏覽器最佳化) */
+    .scanner-box {
+      background: #111;
+      border-radius: 8px 8px 0 0;
+      overflow: hidden;
+      position: relative;
+      min-height: 230px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+    }
+    #reader {
+      width: 100%;
+    }
+    /* 強制 video 符合 iOS playsinline 規範不滿版全螢幕 */
+    #reader video {
+      width: 100% !important;
+      height: auto !important;
+      object-fit: cover;
+      border-radius: 0;
+    }
+    .scanner-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: #222;
+      padding: 10px 12px;
+      font-size: 0.85rem;
+      color: #ddd;
+      border-radius: 0 0 8px 8px;
+    }
+    .cam-btn-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .btn-cam-toggle {
+      background: #673ab7;
+      color: white;
+      border: none;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+    .btn-cam-switch {
+      background: #00897b;
+      color: white;
+      border: none;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+    /* 備用拍照掃碼按鈕 (當 LINE/iOS 限制即時串流時的萬用備援) */
+    .photo-scan-bar {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #f1f3f4;
+      padding: 10px 12px;
+      border-radius: 8px;
+      gap: 10px;
+    }
+    .photo-scan-bar span {
+      font-size: 0.83rem;
+      color: #555;
+      line-height: 1.4;
+    }
+    .btn-photo-scan {
+      background: #e8710a;
+      color: white;
+      border: none;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex: none;
+    }
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    button.action-btn {
+      flex: 1;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-add {
+      background-color: #1a73e8;
+      color: white;
+    }
+    .btn-clear {
+      background-color: #e0e0e0;
+      color: #333;
+      flex: 0.45;
+    }
+    .btn-copy {
+      background-color: #34a853;
+      color: white;
+      margin-top: 10px;
+      width: 100%;
+    }
+    .btn-download {
+      background-color: #fbbc04;
+      color: #202124;
+      margin-top: 10px;
+      width: 100%;
+    }
+    pre {
+      background: #282c34;
+      color: #abb2bf;
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      line-height: 1.4;
+    }
+    .item-list {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 10px 0;
+    }
+    .item-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      background: #f8f9fa;
+      border: 1px solid #e9ecef;
+      border-radius: 8px;
+      margin-bottom: 8px;
+    }
+    .item-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .item-title {
+      font-weight: 700;
+      color: #1a73e8;
+    }
+    .item-sub {
+      font-size: 0.9rem;
+      color: #555;
+    }
+    .btn-del {
+      background: #dc3545;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      flex: none;
+    }
+    .qr-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: #fafafa;
+      border: 1px dashed #ccc;
+      border-radius: 8px;
+      margin-top: 12px;
+    }
+    #qrcode canvas, #qrcode img {
+      display: block;
+      margin: 0 auto;
+      max-width: 100%;
+    }
+    .qr-title-display {
+      font-weight: 700;
+      font-size: 1.15rem;
+      color: #202124;
+      margin-bottom: 12px;
+      text-align: center;
+    }
+    .qr-hint {
+      font-size: 0.82rem;
+      color: #666;
+      margin-top: 10px;
+      text-align: center;
+      line-height: 1.4;
+    }
+    .flash-highlight {
+      animation: flashBg 0.6s ease;
+    }
+    @keyframes flashBg {
+      0% { background-color: #d2e3fc; }
+      100% { background-color: #ffffff; }
+    }
+    /* 鏡頭選擇詢問彈窗 */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 20px;
+    }
+    .modal-box {
+      background: #fff;
+      border-radius: 14px;
+      padding: 24px;
+      max-width: 380px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    .modal-box h3 {
+      margin-top: 0;
+      color: #202124;
+      font-size: 1.2rem;
+    }
+    .modal-box p {
+      color: #5f6368;
+      font-size: 0.95rem;
+      margin-bottom: 18px;
+      line-height: 1.5;
+    }
+    .modal-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-btn-back {
+      background: #1a73e8;
+      color: #fff;
+      border: none;
+      padding: 13px;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .modal-btn-front {
+      background: #00897b;
+      color: #fff;
+      border: none;
+      padding: 13px;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .modal-btn-deny {
+      background: #f1f3f4;
+      color: #5f6368;
+      border: none;
+      padding: 11px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+  <!-- QR Code 產生套件 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- 相機條碼掃描套件 -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+
+  <!-- 開啟網頁自動跳出的鏡頭權限與前後鏡頭選擇視窗 -->
+  <div id="cameraPromptModal" class="modal-overlay">
+    <div class="modal-box">
+      <h3>📷 相機權限與前後鏡頭選擇</h3>
+      <p>請問是否允許開啟相機掃描條碼？<br>請選擇要使用的鏡頭方向：</p>
+      <div class="modal-buttons">
+        <button type="button" class="modal-btn-back" onclick="handleCameraChoice('environment')">允許，使用「後鏡頭」掃描</button>
+        <button type="button" class="modal-btn-front" onclick="handleCameraChoice('user')">允許，使用「前鏡頭」掃描</button>
+        <button type="button" class="modal-btn-deny" onclick="handleCameraChoice('deny')">暫不開啟相機（手動輸入 / 拍照掃碼）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LINE / 內建瀏覽器提示橫幅 -->
+  <div id="inAppBrowserBanner" class="line-warning">
+    <strong>💡 偵測到您正在使用 LINE 或內建瀏覽器</strong>
+    若即時鏡頭畫面無法開啟，請點擊畫面右上角或右下角選單，選擇「<strong>以預設瀏覽器開啟 (Safari / Chrome)</strong>」，或直接使用下方的「<strong>拍照/選圖辨識條碼</strong>」功能。
+  </div>
+
+  <!-- 1. 鏡頭刷條碼欄位 -->
+  <div class="card">
+    <h2>
+      <span>📷 鏡頭刷條碼</span>
+      <span id="camStatus" class="status-badge">等待選擇鏡頭...</span>
+    </h2>
+    <div class="scanner-box">
+      <div id="reader"></div>
+      <div id="file-reader" style="display:none;"></div>
+    </div>
+    <div class="scanner-controls">
+      <span id="scanHint">請先在彈出視窗選擇是否允許使用前後鏡頭</span>
+      <div class="cam-btn-group">
+        <button type="button" class="btn-cam-switch" onclick="promptCameraSelect()">重選前/後鏡頭</button>
+        <button type="button" id="toggleCamBtn" class="btn-cam-toggle" onclick="toggleCamera()">啟動相機</button>
+      </div>
+    </div>
+
+    <!-- 蘋果 Safari / LINE 瀏覽器雙重保險：直接呼叫系統原生相機拍照辨識 -->
+    <div class="photo-scan-bar">
+      <span>無法開啟即時視訊？可呼叫原生相機拍照辨識：</span>
+      <input type="file" id="qrInputFile" accept="image/*" capture="environment" style="display:none;" onchange="scanFromImageFile(this)">
+      <button type="button" class="btn-photo-scan" onclick="document.getElementById('qrInputFile').click()">📸 拍照刷條碼</button>
+    </div>
+  </div>
+
+  <!-- 2. 商品資料輸入欄位 -->
+  <div class="card">
+    <h2>📝 商品明細輸入</h2>
+    
+    <div class="form-group">
+      <label for="device">設備名稱 (Device - 永遠固定不可改)</label>
+      <input type="text" id="device" value="POS" readonly>
+    </div>
+
+    <div class="form-group">
+      <label for="barcode">條碼編號 (Barcode - 掃碼自動填入或手動輸入)</label>
+      <input type="number" id="barcode" inputmode="numeric" pattern="[0-9]*" placeholder="請刷條碼或手動輸入數字，例如：25378351">
+    </div>
+
+    <div class="form-group">
+      <label for="quantity">數量 (Quantity)</label>
+      <input type="number" id="quantity" inputmode="numeric" pattern="[0-9]*" value="1" min="1" placeholder="請輸入數量">
+    </div>
+
+    <div class="form-group">
+      <label for="batchName">命名欄位 (顯示於 QR Code 標題與下載檔名)</label>
+      <input type="text" id="batchName" placeholder="例如：今日進貨單、飲料區盤點..." oninput="render()">
+    </div>
+
+    <div class="btn-group">
+      <button type="button" class="action-btn btn-add" onclick="addItem()">加入清單並更新 QR Code</button>
+      <button type="button" class="action-btn btn-clear" onclick="clearAll()">清空</button>
+    </div>
+  </div>
+
+  <!-- 3. 清單與 QR Code 產出 -->
+  <div class="card">
+    <h2>📦 已加入商品清單 & QR Code</h2>
+    <ul id="itemList" class="item-list"></ul>
+
+    <div class="qr-container">
+      <div id="qrTitleDisplay" class="qr-title-display"></div>
+      <div id="qrcode"></div>
+      <div class="qr-hint">長按上方 QR Code 圖片可直接儲存（支援 iPhone Safari 與 LINE 瀏覽器）<br>格式：{"Goods":[{"Commodity":[{"Device":"POS",...}]}]}</div>
+    </div>
+    <button type="button" class="action-btn btn-download" onclick="downloadQR()">下載 / 另存 QR Code 圖片 (.png)</button>
+  </div>
+
+  <!-- 4. JSON 預覽 -->
+  <div class="card">
+    <h2>💻 JSON 輸出結果</h2>
+    <pre id="jsonOutput"></pre>
+    <button type="button" class="action-btn btn-copy" onclick="copyJson()">複製單行 JSON 程式碼</button>
+  </div>
+
+  <script>
+    const FIXED_DEVICE = "POS";
+    let html5QrCode = null;
+    let isScanning = false;
+    let currentFacingMode = "environment";
+    let lastScannedCode = "";
+    let lastScanTime = 0;
+
+    // 預設帶入一筆範例資料
+    let commodityList = [
+      {
+        Device: FIXED_DEVICE,
+        Barcode: 25378351,
+        Quantity: 20
+      }
+    ];
+
+    ["barcode", "quantity", "batchName"].forEach(id => {
+      document.getElementById(id).addEventListener("keypress", function(e) {
+        if (e.key === "Enter") addItem();
+      });
+    });
+
+    // 偵測是否為 LINE 或其他 App 內建瀏覽器
+    function detectInAppBrowser() {
+      const ua = navigator.userAgent || navigator.vendor || window.opera;
+      if (/Line/i.test(ua) || /FBAN|FBAV|Instagram|MicroMessenger/i.test(ua)) {
+        document.getElementById("inAppBrowserBanner").style.display = "block";
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      detectInAppBrowser();
+      render();
+      promptCameraSelect();
+    });
+
+    function promptCameraSelect() {
+      document.getElementById("cameraPromptModal").style.display = "flex";
+    }
+
+    // 透過使用者點擊事件觸發相機權限請求，完全符合 iOS Safari 與 LINE 安全規範
+    function handleCameraChoice(choice) {
+      document.getElementById("cameraPromptModal").style.display = "none";
+
+      if (choice === "deny") {
+        if (isScanning && html5QrCode) {
+          html5QrCode.stop().then(() => { isScanning = false; }).catch(() => {});
+        }
+        updateCamStatus("未開啟相機", "");
+        document.getElementById("toggleCamBtn").textContent = "啟動相機";
+        document.getElementById("scanHint").textContent = "已選擇暫不開啟相機，請手動輸入或點擊「拍照刷條碼」。";
+        document.getElementById("barcode").focus();
+        return;
+      }
+
+      currentFacingMode = choice;
+      if (isScanning && html5QrCode) {
+        html5QrCode.stop().then(() => {
+          isScanning = false;
+          startAutoCamera();
+        }).catch(() => startAutoCamera());
+      } else {
+        startAutoCamera();
+      }
+    }
+
+    function updateCamStatus(text, type) {
+      const badge = document.getElementById("camStatus");
+      badge.textContent = text;
+      badge.className = "status-badge" + (type ? " " + type : "");
+    }
+
+    // 解決 iOS Safari / LINE 瀏覽器 video 標籤必須具備 playsinline 屬性才能內嵌播放的問題
+    function enforceIosVideoAttributes() {
+      const observer = new MutationObserver(() => {
+        const video = document.querySelector("#reader video");
+        if (video) {
+          video.setAttribute("playsinline", "true");
+          video.setAttribute("webkit-playsinline", "true");
+          video.setAttribute("muted", "true");
+          video.muted = true;
+        }
+      });
+      observer.observe(document.getElementById("reader"), { childList: true, subtree: true });
+    }
+
+    function onBarcodeDetected(decodedText) {
+      const numericBarcode = decodedText.replace(/\D/g, "");
+      if (numericBarcode) {
+        const barcodeInput = document.getElementById("barcode");
+        barcodeInput.value = numericBarcode;
+        
+        barcodeInput.classList.remove("flash-highlight");
+        void barcodeInput.offsetWidth;
+        barcodeInput.classList.add("flash-highlight");
+        
+        document.getElementById("scanHint").textContent = "✅ 已讀取條碼：" + numericBarcode;
+        document.getElementById("quantity").focus();
+        if (barcodeInput.select) {
+          document.getElementById("quantity").select();
+        }
+      } else {
+        alert("掃描到的內容不含數字條碼：" + decodedText);
+      }
+    }
+
+    function startAutoCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        updateCamStatus("不支援即時視訊", "error");
+        document.getElementById("scanHint").textContent = "⚠️ 目前瀏覽器不支援直接開啟即時鏡頭（請確認為 HTTPS 網址，或改用下方「拍照刷條碼」）。";
+        return;
+      }
+
+      if (!html5QrCode) {
+        enforceIosVideoAttributes();
+        html5QrCode = new Html5Qrcode("reader");
+      }
+
+      const camLabel = currentFacingMode === "environment" ? "後鏡頭" : "前鏡頭";
+      updateCamStatus("正在連線" + camLabel + "...", "");
+
+      const config = {
+        fps: 10,
+        qrbox: function(viewfinderWidth, viewfinderHeight) {
+          const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+          const boxWidth = Math.floor(minEdge * 0.8);
+          const boxHeight = Math.floor(boxWidth * 0.6);
+          return { width: Math.max(boxWidth, 180), height: Math.max(boxHeight, 110) };
+        }
+      };
+
+      html5QrCode.start(
+        { facingMode: currentFacingMode },
+        config,
+        (decodedText) => {
+          const now = Date.now();
+          if (decodedText === lastScannedCode && (now - lastScanTime) < 1500) {
+            return;
+          }
+          lastScannedCode = decodedText;
+          lastScanTime = now;
+          onBarcodeDetected(decodedText);
+        },
+        () => {}
+      ).then(() => {
+        isScanning = true;
+        updateCamStatus(camLabel + "掃描中", "active");
+        document.getElementById("toggleCamBtn").textContent = "暫停相機";
+        document.getElementById("scanHint").textContent = "目前使用" + camLabel + "，對準條碼即可自動讀取";
+      }).catch((err) => {
+        isScanning = false;
+        updateCamStatus("即時鏡頭受限", "error");
+        document.getElementById("toggleCamBtn").textContent = "重試開啟";
+        document.getElementById("scanHint").textContent = "⚠️ 無法啟動即時鏡頭（請允許相機權限，或點擊下方「📸 拍照刷條碼」）。";
+        console.warn("Camera error:", err);
+      });
+    }
+
+    // 備援方案：使用系統原生相機拍照並解析條碼（100% 支援所有 iOS Safari 與 LINE 內建瀏覽器）
+    function scanFromImageFile(inputEl) {
+      if (!inputEl.files || inputEl.files.length === 0) return;
+      const imageFile = inputEl.files[0];
+
+      updateCamStatus("正在辨識照片條碼...", "");
+      const fileScanner = new Html5Qrcode("file-reader");
+      fileScanner.scanFile(imageFile, true)
+        .then(decodedText => {
+          updateCamStatus("照片辨識成功", "active");
+          onBarcodeDetected(decodedText);
+          fileScanner.clear();
+          inputEl.value = "";
+        })
+        .catch(err => {
+          updateCamStatus("辨識失敗", "error");
+          alert("無法從照片中辨識出條碼，請對焦清晰後再試一次，或直接手動輸入條碼。");
+          fileScanner.clear();
+          inputEl.value = "";
+        });
+    }
+
+    function toggleCamera() {
+      if (isScanning && html5QrCode) {
+        html5QrCode.stop().then(() => {
+          isScanning = false;
+          updateCamStatus("相機已暫停", "");
+          document.getElementById("toggleCamBtn").textContent = "啟動相機";
+        }).catch(err => console.error(err));
+      } else {
+        promptCameraSelect();
+      }
+    }
+
+    function addItem() {
+      const barcodeVal = document.getElementById("barcode").value.trim();
+      const quantityVal = document.getElementById("quantity").value.trim();
+
+      if (!barcodeVal || !quantityVal) {
+        alert("請先掃描或輸入條碼編號與數量！");
+        return;
+      }
+
+      const barcode = Number(barcodeVal);
+      const quantity = Number(quantityVal);
+
+      const existingIndex = commodityList.findIndex(
+        item => item.Barcode === barcode
+      );
+
+      if (existingIndex > -1) {
+        commodityList[existingIndex].Quantity += quantity;
+      } else {
+        commodityList.push({
+          Device: FIXED_DEVICE,
+          Barcode: barcode,
+          Quantity: quantity
+        });
+      }
+
+      document.getElementById("barcode").value = "";
+      document.getElementById("quantity").value = "1";
+      lastScannedCode = "";
+      document.getElementById("scanHint").textContent = "對準下一個條碼即可自動讀取";
+
+      render();
+    }
+
+    function removeItem(index) {
+      commodityList.splice(index, 1);
+      render();
+    }
+
+    function clearAll() {
+      if (confirm("確定要清空所有商品資料嗎？")) {
+        commodityList = [];
+        render();
+      }
+    }
+
+    function buildStandardPayload() {
+      const cleanCommodity = commodityList.map(item => ({
+        Device: FIXED_DEVICE,
+        Barcode: item.Barcode,
+        Quantity: item.Quantity
+      }));
+
+      return {
+        Goods: [
+          {
+            Commodity: cleanCommodity
+          }
+        ]
+      };
+    }
+
+    function render() {
+      const listEl = document.getElementById("itemList");
+      listEl.innerHTML = "";
+
+      commodityList.forEach((item, index) => {
+        const li = document.createElement("li");
+        li.innerHTML = `
+          <div class="item-info">
+            <span class="item-title">條碼編號：${item.Barcode}</span>
+            <span class="item-sub">設備：<strong>${item.Device}</strong> ｜ 數量：<strong>${item.Quantity}</strong></span>
+          </div>
+          <button type="button" class="btn-del" onclick="removeItem(${index})">刪除</button>
+        `;
+        listEl.appendChild(li);
+      });
+
+      const batchName = document.getElementById("batchName").value.trim();
+      const qrTitleEl = document.getElementById("qrTitleDisplay");
+      qrTitleEl.textContent = batchName ? batchName : "POS 商品明細 QR Code";
+
+      const payload = buildStandardPayload();
+      document.getElementById("jsonOutput").textContent = JSON.stringify(payload, null, 2);
+
+      const qrContainer = document.getElementById("qrcode");
+      qrContainer.innerHTML = "";
+      const compactJson = JSON.stringify(payload);
+
+      new QRCode(qrContainer, {
+        text: compactJson,
+        width: 240,
+        height: 240,
+        colorDark: "#000000",
+        colorLight: "#ffffff",
+        correctLevel: QRCode.CorrectLevel.M
+      });
+
+      // 確保 iOS Safari / LINE 瀏覽器能產生可長按儲存的標準 <img> 標籤
+      setTimeout(() => {
+        const canvas = qrContainer.querySelector("canvas");
+        const img = qrContainer.querySelector("img");
+        if (canvas && img) {
+          img.src = canvas.toDataURL("image/png");
+          img.style.display = "block";
+          canvas.style.display = "none";
+        }
+      }, 50);
+    }
+
+    function copyJson() {
+      const compactJson = JSON.stringify(buildStandardPayload());
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(compactJson).then(() => {
+          alert("已複製單行 JSON 資料到剪貼簿！");
+        }).catch(() => fallbackCopy(compactJson));
+      } else {
+        fallbackCopy(compactJson);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const textArea = document.createElement("textarea");
+      textArea.value = text;
+      textArea.style.position = "fixed";
+      textArea.style.left = "-9999px";
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      try {
+        document.execCommand("copy");
+        alert("已複製單行 JSON 資料到剪貼簿！");
+      } catch (err) {
+        alert("複製失敗，請手動選取下方 JSON 文字複製。");
+      }
+      document.body.removeChild(textArea);
+    }
+
+    function downloadQR() {
+      const qrContainer = document.getElementById("qrcode");
+      const img = qrContainer.querySelector("img");
+      const canvas = qrContainer.querySelector("canvas");
+
+      let dataUrl = "";
+      if (img && img.src && img.src.startsWith("data:image")) {
+        dataUrl = img.src;
+      } else if (canvas) {
+        dataUrl = canvas.toDataURL("image/png");
+      }
+
+      if (!dataUrl) {
+        alert("無法取得 QR Code 圖片，請直接長按 QR Code 圖片儲存！");
+        return;
+      }
+
+      const batchName = document.getElementById("batchName").value.trim();
+      const safeFileName = batchName
+        ? batchName.replace(/[\\/:*?"<>|]/g, "_")
+        : "pos_goods_qrcode";
+
+      const ua = navigator.userAgent || "";
+      // 針對 iOS Safari 與 LINE 內建瀏覽器，a[download] 常被阻擋，改以新分頁開啟圖片或提示長按儲存
+      if (/Line|iPhone|iPad|iPod/i.test(ua)) {
+        const win = window.open();
+        if (win) {
+          win.document.write(
+            `<div style="text-align:center;font-family:sans-serif;padding:20px;">
+              <h3>${safeFileName}</h3>
+              <p style="color:#555;">請<strong>長按下方 QR Code 圖片</strong>即可儲存至手機相簿</p>
+              <img src="${dataUrl}" style="max-width:90%;border:1px solid #ccc;padding:10px;" />
+            </div>`
+          );
+          win.document.close();
+          return;
+        }
+      }
+
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = `${safeFileName}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  </script>
+
+</body>
+</html>
